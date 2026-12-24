@@ -153,6 +153,44 @@ function holidayCard(items) {
     <div class="row"><input type="text" id="newHol" placeholder="Add something for break and press Enter" aria-label="New holiday to-do"></div></div>`;
 }
 
+// ---------- daily schedule: data/schedule.json = { "YYYY-MM-DD": { "8": "text", ... "23": "text" } } ----------
+const HOURS = Array.from({ length: 16 }, (_, i) => i + 8);   // 8am to 11pm
+const hourName = h => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+let sched = {}, schedDay = null, schedDirty = false, schedTimer, schedChain = Promise.resolve();
+// Saves wait for a short pause and run one at a time, so filling rows quickly can't make two saves collide.
+function saveSched(wait = 900) {
+  schedDirty = true; clearTimeout(schedTimer);
+  schedTimer = setTimeout(() => {
+    schedChain = schedChain.then(async () => {
+      const text = JSON.stringify(sched, null, 1) + '\n';
+      try { await save('data/schedule.json', text, 'Update schedule'); if (text === JSON.stringify(sched, null, 1) + '\n') schedDirty = false; }
+      catch { toast("Schedule didn't save. Edit any row to try again."); }
+    });
+  }, wait);
+}
+addEventListener('beforeunload', ev => { if (schedDirty) ev.preventDefault(); });
+function drawSched() {
+  const el = document.getElementById('sched'); if (!el) return;
+  const t = today(), day = schedDay || t, plan = sched[day] || {}, now = day === t ? new Date().getHours() : -1;
+  el.innerHTML = `<h2>Schedule</h2>
+    <div class="row schednav"><button class="ghost" data-go="-1" aria-label="Previous day">←</button><strong>${day === t ? 'Today · ' : ''}${esc(prettyDate(day))}</strong><button class="ghost" data-go="1" aria-label="Next day">→</button>
+      ${day === t ? '' : '<button class="ghost" data-go="0">Back to today</button>'}</div>
+    <div class="hours">${HOURS.map(h => `<label class="${h === now ? 'now' : ''}"><span>${hourName(h)}</span><input type="text" data-h="${h}" value="${esc(plan[h] || '')}" aria-label="${hourName(h)}"></label>`).join('')}</div>`;
+  el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
+    const n = +b.dataset.go, d = n ? addDays(day, n) : t;
+    schedDay = d === t ? null : d; drawSched();
+  });
+  el.querySelectorAll('[data-h]').forEach((inp, i, all) => {
+    inp.oninput = () => {
+      const p = (sched[day] ||= {}), v = inp.value.trim();
+      if (v) p[inp.dataset.h] = v; else delete p[inp.dataset.h];
+      if (!Object.keys(p).length) delete sched[day];
+      saveSched();
+    };
+    inp.onkeydown = ev => { if (ev.key === 'Enter') all[i + 1]?.focus(); };
+  });
+}
+
 let priEdit = false;   // Home priorities card: view or edit mode
 async function viewHome() {
   const t = today();
@@ -164,6 +202,8 @@ async function viewHome() {
   const school = await readJSON('school/week.json', { items: [] });
   const pri = await readJSON('data/priorities.json', { items: [] });
   const hol = await readJSON('data/holiday.json', { items: [] });
+  const freshSched = await readJSON('data/schedule.json', {});
+  if (!schedDirty) sched = freshSched;   // never replace rows that are still being saved
   const priSorted = [...pri.items].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   const days = [...new Set(school.items.filter(e => e.date >= t).map(e => e.date))].sort().slice(0, 7);
   const y = parse(yText, addDays(t, -1));
@@ -181,6 +221,7 @@ async function viewHome() {
     </div>
 
     ${holidayCard(hol.items)}
+    <div class="card" id="sched"></div>
 
     ${priEdit ? `<div class="card pri"><h2>Priorities <button class="ghost" id="priDone">Done</button></h2>
       ${pri.items.map((p, i) => `<div class="priedit" data-pi="${i}">
@@ -283,6 +324,7 @@ async function viewHome() {
     if (v.trim()) it.due = v.trim(); else delete it.due;
     saveTodos('Change due date');
   });
+  drawSched();
   const saveHol = async msg => { await save('data/holiday.json', JSON.stringify(hol, null, 1) + '\n', msg); route(); };
   $view.querySelectorAll('[data-hol]').forEach(cb => cb.onchange = async () => {
     const it = hol.items[cb.dataset.hol]; it.done = cb.checked;

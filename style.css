@@ -419,3 +419,15 @@ body.xmas .holiday h2 { color: #b3243d; }
   body.xmas .holiday h2 { color: #f5929f; }
   #xmas i { opacity: .6; }
 }
+
+/* ---------- daily schedule (Home) ---------- */
+#sched { margin-bottom: 1.2rem; }
+.schednav { margin-bottom: .8rem; }
+.schednav button { padding: .4rem .9rem; }
+.hours { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(8, auto); grid-auto-flow: column; gap: .1rem 1.6rem; }
+.hours label { display: flex; align-items: center; gap: .7rem; border-bottom: 1px solid var(--line); padding: .15rem .3rem; }
+.hours span { flex: 0 0 3.4rem; font-size: .8rem; color: var(--ink-soft); }
+.hours input[type=text] { flex: 1; min-width: 0; background: transparent; border: 0; padding: .4rem .3rem; border-radius: 8px; }
+.hours .now { border-bottom: 2px solid var(--urgent); }
+.hours .now span { color: var(--urgent); font-weight: 600; }
+@media (max-width: 640px) { .schednav strong { order: -1; flex-basis: 100%; } .hours { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
