@@ -120,6 +120,39 @@ function rankTodos(todos) {
     sub: n === 0 || rows[n - 1].lv !== r.lv || rows[n - 1].ef !== r.ef ? EFFORT[r.ef - 1] : '' }));
 }
 
+// ---------- Christmas theme + holiday to-do: both switch themselves off after HOLIDAY.end ----------
+const HOLIDAY = { start: '2026-12-24', end: '2027-01-03' };
+const isHoliday = () => today() >= HOLIDAY.start && today() <= HOLIDAY.end;
+function holidayTheme() {
+  const on = isHoliday(); document.body.classList.toggle('xmas', on);
+  const old = document.getElementById('xmas');
+  if (!on) { old?.remove(); return; }
+  if (old) return;
+  const el = document.createElement('div'); el.id = 'xmas'; el.setAttribute('aria-hidden', 'true');
+  const r = (a, b) => (a + Math.random() * (b - a)).toFixed(1);
+  el.innerHTML = `<div class="lights"></div>` + Array.from({ length: 28 }, () => {
+    const z = r(4, 10), t = r(12, 26);
+    return `<i style="left:${r(0, 100)}%;width:${z}px;height:${z}px;animation-duration:${t}s;animation-delay:-${r(0, t)}s"></i>`;
+  }).join('');
+  document.querySelector('.sky').after(el);   // after the sky, so the glow doesn't wash out the lights
+}
+// After the end date the card only appears if something is unfinished, so nothing gets lost.
+function holidayCard(items) {
+  const row = (it, i) => `<li><input type="checkbox" id="hol${i}" data-hol="${i}" ${it.done ? 'checked' : ''}><label for="hol${i}" class="${it.done ? 'done' : ''}">${esc(it.t)}</label>
+    <button class="x" data-holdel="${i}" aria-label="Delete ${esc(it.t)}">×</button></li>`;
+  if (today() > HOLIDAY.end) {
+    if (!items.some(x => !x.done)) return '';
+    return `<div class="card holiday"><h2>Left over from break</h2><ul class="checks">${items.map((it, i) => it.done ? '' : row(it, i)).join('')}</ul>
+      <p><button id="holMove">Move to my to-do list</button></p></div>`;
+  }
+  if (!isHoliday()) return '';
+  const left = daysUntil(HOLIDAY.end), done = items.filter(x => x.done).length;
+  return `<div class="card holiday"><h2>Holiday to-do</h2>
+    <p class="small muted">Dec 24 to Jan 3 · ${left === 0 ? 'last day' : left === 1 ? '1 day left' : left + ' days left'}${items.length ? ` · ${done} of ${items.length} done` : ''}</p>
+    <ul class="checks">${items.map(row).join('')}</ul>
+    <div class="row"><input type="text" id="newHol" placeholder="Add something for break and press Enter" aria-label="New holiday to-do"></div></div>`;
+}
+
 let priEdit = false;   // Home priorities card: view or edit mode
 async function viewHome() {
   const t = today();
@@ -130,6 +163,7 @@ async function viewHome() {
   ]);
   const school = await readJSON('school/week.json', { items: [] });
   const pri = await readJSON('data/priorities.json', { items: [] });
+  const hol = await readJSON('data/holiday.json', { items: [] });
   const priSorted = [...pri.items].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   const days = [...new Set(school.items.filter(e => e.date >= t).map(e => e.date))].sort().slice(0, 7);
   const y = parse(yText, addDays(t, -1));
@@ -145,6 +179,8 @@ async function viewHome() {
       <div id="dotd"></div>
       <p class="quote">${quote ? esc(quote) + (who ? `<cite>— ${esc(who)}</cite>` : '') : '<span class="muted">Your quote lands here with the 7am email.</span>'}</p>
     </div>
+
+    ${holidayCard(hol.items)}
 
     ${priEdit ? `<div class="card pri"><h2>Priorities <button class="ghost" id="priDone">Done</button></h2>
       ${pri.items.map((p, i) => `<div class="priedit" data-pi="${i}">
@@ -247,6 +283,25 @@ async function viewHome() {
     if (v.trim()) it.due = v.trim(); else delete it.due;
     saveTodos('Change due date');
   });
+  const saveHol = async msg => { await save('data/holiday.json', JSON.stringify(hol, null, 1) + '\n', msg); route(); };
+  $view.querySelectorAll('[data-hol]').forEach(cb => cb.onchange = async () => {
+    const it = hol.items[cb.dataset.hol]; it.done = cb.checked;
+    await saveHol('Check off holiday to-do');
+    if (cb.checked) tameFlow({ key: `holiday|${it.t}|${it.added || ''}`, text: it.t, effort: 2, imp: 2 });
+  });
+  $view.querySelectorAll('[data-holdel]').forEach(b => b.onclick = () => { hol.items.splice(b.dataset.holdel, 1); saveHol('Delete holiday to-do'); });
+  const nh = document.getElementById('newHol');
+  if (nh) nh.onkeydown = async ev => {
+    if (ev.key !== 'Enter' || !nh.value.trim()) return;
+    hol.items.push({ t: nh.value.trim(), done: false, added: t }); await saveHol('Add holiday to-do');
+    document.getElementById('newHol')?.focus();
+  };
+  const hm = document.getElementById('holMove');
+  if (hm) hm.onclick = async () => {
+    todos.push(...hol.items.filter(x => !x.done).map(x => ({ t: x.t, done: false, added: t, effort: 2, imp: 2 })));
+    await save('data/todos.json', JSON.stringify(todos, null, 1) + '\n', 'Move leftover holiday to-dos');
+    hol.items = hol.items.filter(x => x.done); await saveHol('Clear moved holiday to-dos');
+  };
   const nt = document.getElementById('newTodo');
   nt.onkeydown = ev => {
     if (ev.key !== 'Enter' || !nt.value.trim()) return;
@@ -897,7 +952,7 @@ function lock() { sessionStorage.removeItem('ghToken'); localStorage.removeItem(
 
 // ---------- router ----------
 async function route() {
-  cache = {};
+  cache = {}; holidayTheme();
   const [page, arg] = decodeURIComponent(location.hash.slice(1) || 'home').split('/');
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + ({ archive: 'journal', entries: 'journal', entry: 'journal', week: 'journal', project: 'projects' }[page] || page)));
   if (page === 'lock') { lock(); location.hash = 'home'; return; }
